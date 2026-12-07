@@ -1,0 +1,125 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FraudGraph | Fraud Detection</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+    <aside class="sidebar">
+        <h2>◈ FraudGraph</h2>
+        <p class="subtitle">FRAUD INTELLIGENCE</p>
+
+        <nav>
+            <a class="active" href="#">Dashboard</a>
+            <a href="#analysis">Analizar transacción</a>
+            <a href="#history">Historial</a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <span class="status-dot"></span> Sistema operativo
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <header>
+            <div>
+                <p class="eyebrow">OVERVIEW / MONITORING</p>
+                <h1>Fraud Detection Dashboard</h1>
+                <p class="muted">Monitoreo inteligente de transacciones financieras.</p>
+            </div>
+            <div class="api-status">
+                <span class="status-dot"></span> API conectada
+            </div>
+        </header>
+
+        <section class="metrics">
+            <article class="metric-card">
+                <p>Transacciones analizadas</p>
+                <h2 id="total">0</h2>
+                <span>Total de pruebas realizadas</span>
+            </article>
+
+            <article class="metric-card">
+                <p>Fraudes detectados</p>
+                <h2 id="frauds">0</h2>
+                <span>Operaciones sospechosas</span>
+            </article>
+
+            <article class="metric-card">
+                <p>Transacciones legítimas</p>
+                <h2 id="legitimate">0</h2>
+                <span>Operaciones clasificadas</span>
+            </article>
+
+            <article class="metric-card">
+                <p>Tasa de fraude</p>
+                <h2 id="rate">0%</h2>
+                <span>Sobre las pruebas realizadas</span>
+            </article>
+        </section>
+
+        <section class="content-grid">
+
+            <article class="panel chart-panel">
+                <div class="panel-heading">
+                    <div>
+                        <h3>Distribución de transacciones</h3>
+                        <p class="muted">Clasificaciones realizadas en esta sesión</p>
+                    </div>
+                </div>
+                <canvas id="distributionChart"></canvas>
+            </article>
+
+            <article class="panel analysis-panel" id="analysis">
+                <h3>Analizar transacción</h3>
+                <p class="muted">Introduce las 29 características del dataset.</p>
+
+                <form id="transactionForm">
+                    <div class="field-grid" id="featureFields"></div>
+		<p class="muted small">
+    		Introduce los valores de V1 a V28 y Amount.
+		</p>
+			<button type="button" id="sampleButton">
+    			Analizar transacción de prueba
+			</button>			
+                    <button type="submit" id="analyzeButton">Analizar transacción</button>
+                </form>
+
+                <div id="result" class="result hidden"></div>
+            </article>
+
+        </section>
+
+        <section class="panel history-panel" id="history">
+            <h3>Historial de análisis</h3>
+
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Transacción</th>
+                            <th>Clasificación</th>
+                            <th>Probabilidad</th>
+                            <th>Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historyBody">
+                        <tr>
+                            <td colspan="4">Todavía no hay análisis en esta sesión.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <script src="script.js"></script>
+</body>
+</html>
