@@ -5,7 +5,7 @@ from datetime import datetime
 
 import joblib
 import pandas as pd
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -76,14 +76,18 @@ def health():
     }
 
 
+
 @app.post("/predict")
 def predict(transaction: Transaction):
 
     if set(transaction.features.keys()) != set(FEATURES):
-        return {
-            "error": "Debes proporcionar exactamente las 29 características requeridas.",
-            "required_features": FEATURES
-        }
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "Debes proporcionar exactamente las 29 características requeridas.",
+                "required_features": FEATURES
+            }
+        )
 
     data = pd.DataFrame(
         [[transaction.features[name] for name in FEATURES]],
