@@ -10,8 +10,12 @@ const resultBox = document.getElementById("result");
 const form = document.getElementById("transactionForm");
 const button = document.getElementById("analyzeButton");
 const featureFields = document.getElementById("featureFields");
+const sampleButton = document.getElementById("sampleButton");
 
-// Generar automáticamente V1 hasta V28.
+// ========================================
+// GENERAR CAMPOS DE ENTRADA
+// ========================================
+
 for (let i = 1; i <= 28; i++) {
     const label = document.createElement("label");
     label.textContent = `V${i}`;
@@ -27,7 +31,7 @@ for (let i = 1; i <= 28; i++) {
     featureFields.appendChild(label);
 }
 
-// Crear campo Amount.
+// Campo Amount
 const amountLabel = document.createElement("label");
 amountLabel.textContent = "Amount";
 
@@ -42,7 +46,10 @@ amountInput.placeholder = "Importe";
 amountLabel.appendChild(amountInput);
 featureFields.appendChild(amountLabel);
 
-// Gráfico.
+// ========================================
+// GRÁFICO
+// ========================================
+
 const chart = new Chart(
     document.getElementById("distributionChart"),
     {
@@ -66,7 +73,96 @@ const chart = new Chart(
     }
 );
 
-// Analizar transacción.
+// ========================================
+// EXPLICABILIDAD SHAP
+// ========================================
+
+async function displayExplanation(url, body = null) {
+    try {
+        const options = body
+            ? {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(body)
+            }
+            : {};
+
+        const response = await fetch(url, options);
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.detail || "No se pudo generar la explicación SHAP"
+            );
+        }
+
+        const lines = data.top_features.map(item => {
+            const sign = item.contribution > 0 ? "+" : "";
+
+            return `${item.feature}: ${item.impact} (${sign}${item.contribution})`;
+        });
+
+        resultBox.textContent +=
+            "\n\nEXPLICACIÓN SHAP\n" +
+            "Variables con mayor influencia:\n" +
+            lines.join("\n");
+
+    } catch (error) {
+        console.error("Error SHAP:", error);
+
+        resultBox.textContent +=
+            "\n\nExplicación SHAP no disponible: " +
+            error.message;
+    }
+}
+
+// ========================================
+// ACTUALIZAR DASHBOARD
+// ========================================
+
+function updateDashboard() {
+    document.getElementById("total").textContent = total;
+    document.getElementById("frauds").textContent = frauds;
+    document.getElementById("legitimate").textContent = legitimate;
+
+    document.getElementById("rate").textContent =
+        total > 0
+            ? `${((frauds / total) * 100).toFixed(2)}%`
+            : "0%";
+
+    chart.data.datasets[0].data = [frauds, legitimate];
+    chart.update();
+}
+
+// ========================================
+// CONSTRUIR FILA DEL HISTORIAL
+// ========================================
+
+function addHistoryRow(index, prediction, probability, status) {
+    const row = document.createElement("tr");
+
+    const values = [
+        `#${index}`,
+        prediction,
+        `${probability}%`,
+        status
+    ];
+
+    values.forEach(value => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.appendChild(cell);
+    });
+
+    historyBody.prepend(row);
+}
+
+// ========================================
+// ANALIZAR TRANSACCIÓN MANUAL
+// ========================================
+
 form.addEventListener("submit", async (event) => {
     event.preventDefault();
 
@@ -96,8 +192,10 @@ form.addEventListener("submit", async (event) => {
 
         const data = await response.json();
 
-        if (!response.ok || data.error) {
-            throw new Error(data.error || "Error en la API");
+        if (!response.ok) {
+            throw new Error(
+                data.detail || "Error en la API"
+            );
         }
 
         total++;
@@ -114,31 +212,24 @@ form.addEventListener("submit", async (event) => {
             (data.fraud_probability * 100).toFixed(2);
 
         resultBox.classList.remove("hidden");
+
         resultBox.textContent =
             `Resultado: ${data.prediction} | ` +
             `Probabilidad de fraude: ${probability}% | ` +
             `Umbral: ${data.threshold}`;
 
-        const row = document.createElement("tr");
+        // Explicación SHAP individual
+        await displayExplanation(
+            `${API_URL}/explain`,
+            { features }
+        );
 
-        const values = [
-            `#${total}`,
+        addHistoryRow(
+            total,
             data.prediction,
-            `${probability}%`,
+            probability,
             "Analizada"
-        ];
-
-        values.forEach(value => {
-            const cell = document.createElement("td");
-            cell.textContent = value;
-            row.appendChild(cell);
-        });
-
-        if (total === 1) {
-            historyBody.innerHTML = "";
-        }
-
-        historyBody.prepend(row);
+        );
 
     } catch (error) {
         resultBox.classList.remove("hidden");
@@ -150,22 +241,10 @@ form.addEventListener("submit", async (event) => {
     }
 });
 
+// ========================================
+// CARGAR HISTORIAL SQLITE
+// ========================================
 
-function updateDashboard() {
-    document.getElementById("total").textContent = total;
-    document.getElementById("frauds").textContent = frauds;
-    document.getElementById("legitimate").textContent = legitimate;
-
-    document.getElementById("rate").textContent =
-        total > 0
-            ? `${((frauds / total) * 100).toFixed(2)}%`
-            : "0%";
-
-    chart.data.datasets[0].data = [frauds, legitimate];
-    chart.update();
-}
-
-// Cargar historial guardado en SQLite.
 async function loadHistory() {
     try {
         const response = await fetch(`${API_URL}/history`);
@@ -177,6 +256,7 @@ async function loadHistory() {
         const data = await response.json();
 
         total = data.total;
+
         frauds = data.transactions.filter(
             item => item.prediction === "FRAUDE"
         ).length;
@@ -186,8 +266,6 @@ async function loadHistory() {
         historyBody.innerHTML = "";
 
         data.transactions.forEach(item => {
-            const row = document.createElement("tr");
-
             const probability =
                 (item.fraud_probability * 100).toFixed(2);
 
@@ -195,20 +273,12 @@ async function loadHistory() {
                 item.actual_class ===
                 (item.prediction === "FRAUDE" ? 1 : 0);
 
-            const values = [
-                `#${item.transaction_index}`,
+            addHistoryRow(
+                item.transaction_index,
                 item.prediction,
-                `${probability}%`,
+                probability,
                 correct ? "Correcta" : "Incorrecta"
-            ];
-
-            values.forEach(value => {
-                const cell = document.createElement("td");
-                cell.textContent = value;
-                row.appendChild(cell);
-            });
-
-            historyBody.appendChild(row);
+            );
         });
 
         updateDashboard();
@@ -218,10 +288,9 @@ async function loadHistory() {
     }
 }
 
-loadHistory();
-
-
-const sampleButton = document.getElementById("sampleButton");
+// ========================================
+// ANALIZAR TRANSACCIÓN DE PRUEBA
+// ========================================
 
 sampleButton.addEventListener("click", async () => {
     sampleButton.disabled = true;
@@ -236,8 +305,10 @@ sampleButton.addEventListener("click", async () => {
 
         const data = await response.json();
 
-        if (!response.ok || data.error) {
-            throw new Error(data.error || "Error en la API");
+        if (!response.ok) {
+            throw new Error(
+                data.detail || "Error en la API"
+            );
         }
 
         total++;
@@ -254,35 +325,28 @@ sampleButton.addEventListener("click", async () => {
             (data.fraud_probability * 100).toFixed(2);
 
         resultBox.classList.remove("hidden");
+
         resultBox.textContent =
             `Transacción #${data.transaction_index} | ` +
             `Predicción: ${data.prediction} | ` +
             `Clase real: ${data.actual_class} | ` +
             `Probabilidad: ${probability}%`;
 
-        const row = document.createElement("tr");
+        // Explicación SHAP de la transacción de prueba
+        await displayExplanation(
+            `${API_URL}/explain-sample/${index}`
+        );
 
-        const values = [
-            `#${data.transaction_index}`,
-            data.prediction,
-            `${probability}%`,
+        const correct =
             data.actual_class ===
-                (data.prediction === "FRAUDE" ? 1 : 0)
-                ? "Correcta"
-                : "Incorrecta"
-        ];
+            (data.prediction === "FRAUDE" ? 1 : 0);
 
-        values.forEach(value => {
-            const cell = document.createElement("td");
-            cell.textContent = value;
-            row.appendChild(cell);
-        });
-
-        if (total === 1) {
-            historyBody.innerHTML = "";
-        }
-
-        historyBody.prepend(row);
+        addHistoryRow(
+            data.transaction_index,
+            data.prediction,
+            probability,
+            correct ? "Correcta" : "Incorrecta"
+        );
 
     } catch (error) {
         resultBox.classList.remove("hidden");
@@ -294,3 +358,9 @@ sampleButton.addEventListener("click", async () => {
             "Analizar transacción de prueba";
     }
 });
+
+// ========================================
+// INICIAR DASHBOARD
+// ========================================
+
+loadHistory();

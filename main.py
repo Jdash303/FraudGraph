@@ -1,4 +1,4 @@
-
+from ml.explain import explain_features
 import pandas as pd
 
 from fastapi import FastAPI, HTTPException
@@ -56,17 +56,40 @@ def health():
         "model_loaded": model is not None
     }
 
+@app.get("/explain-sample/{index}")
+def explain_sample(index: int):
 
-@app.post("/predict")
-def predict(transaction: Transaction):
+    df = pd.read_csv("ml/data/creditcard.csv")
+
+    if index < 0 or index >= len(df):
+        raise HTTPException(
+            status_code=404,
+            detail="Índice fuera del dataset"
+        )
+
+    sample = df.iloc[index]
+
+    features = sample.drop(
+        labels=["Class", "Time"],
+        errors="ignore"
+    ).to_dict()
+
+    return {
+        "transaction_index": index,
+        "actual_class": int(sample["Class"]),
+        **explain_features(features)
+    }
+
+@app.post("/explain")
+def explain_transaction(transaction: Transaction):
 
     if set(transaction.features.keys()) != set(FEATURES):
         raise HTTPException(
             status_code=422,
-            detail="Debes proporcionar exactamente las 29 características requeridas."
+            detail="Debes proporcionar exactamente las 29 características."
         )
 
-    return predict_transaction(transaction.features)
+    return explain_features(transaction.features)
 
 
 @app.get("/predict-sample/{index}")
