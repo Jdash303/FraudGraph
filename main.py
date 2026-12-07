@@ -1,16 +1,18 @@
+
 import sqlite3
+import json
 from datetime import datetime
 
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi import FastAPI
-from pydantic import BaseModel, Field
 import joblib
 import pandas as pd
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
 app = FastAPI(
     title="FraudGraph API",
     description="API de detección de fraude financiero mediante Machine Learning",
-    version="1.0.0"
+    version="1.1.0"
 )
 
 app.add_middleware(
@@ -21,8 +23,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Cargar modelo entrenado
 model = joblib.load("ml/random_forest.joblib")
+
+with open("ml/threshold.json", "r") as file:
+    THRESHOLD = json.load(file)["threshold"]
+
+FEATURES = [f"V{i}" for i in range(1, 29)] + ["Amount"]
+
 
 def init_db():
     conn = sqlite3.connect("fraudgraph.db")
@@ -47,11 +54,6 @@ def init_db():
 init_db()
 
 
-
-# El dataset tiene 29 características: V1-V28 y Amount
-FEATURES = [f"V{i}" for i in range(1, 29)] + ["Amount"]
-
-
 class Transaction(BaseModel):
     features: dict[str, float]
 
@@ -61,7 +63,16 @@ def home():
     return {
         "project": "FraudGraph",
         "status": "online",
-        "model": "Random Forest"
+        "model": "Random Forest",
+        "threshold": THRESHOLD
+    }
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "healthy",
+        "model_loaded": model is not None
     }
 
 
@@ -81,16 +92,15 @@ def predict(transaction: Transaction):
 
     probability = float(model.predict_proba(data)[0][1])
 
-    threshold = 0.20
-
-    prediction = "FRAUDE" if probability >= threshold else "LEGITIMA"
+    prediction = (
+        "FRAUDE" if probability >= THRESHOLD else "LEGITIMA"
+    )
 
     return {
         "prediction": prediction,
         "fraud_probability": round(probability, 4),
-        "threshold": threshold
+        "threshold": THRESHOLD
     }
-
 
 
 @app.get("/predict-sample/{index}")
@@ -102,7 +112,11 @@ def predict_sample(index: int):
         return {"error": "Índice fuera del dataset"}
 
     sample = df.iloc[index]
-    features = sample.drop(labels=["Class", "Time"], errors="ignore")
+
+    features = sample.drop(
+        labels=["Class", "Time"],
+        errors="ignore"
+    )
 
     data = pd.DataFrame(
         [features.to_dict()],
@@ -110,10 +124,9 @@ def predict_sample(index: int):
     )
 
     probability = float(model.predict_proba(data)[0][1])
-    threshold = 0.20
 
     prediction = (
-        "FRAUDE" if probability >= threshold else "LEGITIMA"
+        "FRAUDE" if probability >= THRESHOLD else "LEGITIMA"
     )
 
     conn = sqlite3.connect("fraudgraph.db")
@@ -134,7 +147,7 @@ def predict_sample(index: int):
         int(sample["Class"]),
         prediction,
         probability,
-        threshold,
+        THRESHOLD,
         datetime.now().isoformat()
     ))
 
@@ -146,9 +159,8 @@ def predict_sample(index: int):
         "actual_class": int(sample["Class"]),
         "prediction": prediction,
         "fraud_probability": round(probability, 4),
-        "threshold": threshold
+        "threshold": THRESHOLD
     }
-
 
 
 @app.get("/history")
@@ -156,13 +168,11 @@ def get_history():
 
     conn = sqlite3.connect("fraudgraph.db")
     conn.row_factory = sqlite3.Row
-    cursor = conn.cursor()
 
-    cursor.execute("""
-        SELECT *
-        FROM transactions
-        ORDER BY id DESC
-    """)
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT * FROM transactions ORDER BY id DESC"
+    )
 
     rows = cursor.fetchall()
     conn.close()
@@ -171,4 +181,3 @@ def get_history():
         "total": len(rows),
         "transactions": [dict(row) for row in rows]
     }
-
