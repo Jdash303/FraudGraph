@@ -1,18 +1,27 @@
 
-import sqlite3
-import json
-from datetime import datetime
-
-import joblib
 import pandas as pd
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from ml.predictor import (
+    model,
+    FEATURES,
+    THRESHOLD,
+    predict_transaction
+)
+
+from database.db import (
+    init_db,
+    save_transaction,
+    get_history
+)
+
 app = FastAPI(
     title="FraudGraph API",
-    description="API de detección de fraude financiero mediante Machine Learning",
-    version="1.1.0"
+    description="Sistema de detección de fraude financiero mediante Machine Learning",
+    version="2.0.0"
 )
 
 app.add_middleware(
@@ -22,34 +31,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-model = joblib.load("ml/random_forest.joblib")
-
-with open("ml/threshold.json", "r") as file:
-    THRESHOLD = json.load(file)["threshold"]
-
-FEATURES = [f"V{i}" for i in range(1, 29)] + ["Amount"]
-
-
-def init_db():
-    conn = sqlite3.connect("fraudgraph.db")
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS transactions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            transaction_index INTEGER,
-            actual_class INTEGER,
-            prediction TEXT,
-            fraud_probability REAL,
-            threshold REAL,
-            created_at TEXT
-        )
-    """)
-
-    conn.commit()
-    conn.close()
-
 
 init_db()
 
@@ -76,35 +57,16 @@ def health():
     }
 
 
-
 @app.post("/predict")
 def predict(transaction: Transaction):
 
     if set(transaction.features.keys()) != set(FEATURES):
         raise HTTPException(
             status_code=422,
-            detail={
-                "error": "Debes proporcionar exactamente las 29 características requeridas.",
-                "required_features": FEATURES
-            }
+            detail="Debes proporcionar exactamente las 29 características requeridas."
         )
 
-    data = pd.DataFrame(
-        [[transaction.features[name] for name in FEATURES]],
-        columns=FEATURES
-    )
-
-    probability = float(model.predict_proba(data)[0][1])
-
-    prediction = (
-        "FRAUDE" if probability >= THRESHOLD else "LEGITIMA"
-    )
-
-    return {
-        "prediction": prediction,
-        "fraud_probability": round(probability, 4),
-        "threshold": THRESHOLD
-    }
+    return predict_transaction(transaction.features)
 
 
 @app.get("/predict-sample/{index}")
@@ -113,75 +75,34 @@ def predict_sample(index: int):
     df = pd.read_csv("ml/data/creditcard.csv")
 
     if index < 0 or index >= len(df):
-        return {"error": "Índice fuera del dataset"}
+        raise HTTPException(
+            status_code=404,
+            detail="Índice fuera del dataset"
+        )
 
     sample = df.iloc[index]
 
     features = sample.drop(
         labels=["Class", "Time"],
         errors="ignore"
-    )
+    ).to_dict()
 
-    data = pd.DataFrame(
-        [features.to_dict()],
-        columns=FEATURES
-    )
+    result = predict_transaction(features)
 
-    probability = float(model.predict_proba(data)[0][1])
-
-    prediction = (
-        "FRAUDE" if probability >= THRESHOLD else "LEGITIMA"
-    )
-
-    conn = sqlite3.connect("fraudgraph.db")
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        INSERT INTO transactions (
-            transaction_index,
-            actual_class,
-            prediction,
-            fraud_probability,
-            threshold,
-            created_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (
-        index,
-        int(sample["Class"]),
-        prediction,
-        probability,
-        THRESHOLD,
-        datetime.now().isoformat()
-    ))
-
-    conn.commit()
-    conn.close()
+    save_transaction(index, int(sample["Class"]), result)
 
     return {
         "transaction_index": index,
         "actual_class": int(sample["Class"]),
-        "prediction": prediction,
-        "fraud_probability": round(probability, 4),
-        "threshold": THRESHOLD
+        **result
     }
 
 
 @app.get("/history")
-def get_history():
-
-    conn = sqlite3.connect("fraudgraph.db")
-    conn.row_factory = sqlite3.Row
-
-    cursor = conn.cursor()
-    cursor.execute(
-        "SELECT * FROM transactions ORDER BY id DESC"
-    )
-
-    rows = cursor.fetchall()
-    conn.close()
+def history():
+    transactions = get_history()
 
     return {
-        "total": len(rows),
-        "transactions": [dict(row) for row in rows]
+        "total": len(transactions),
+        "transactions": transactions
     }
